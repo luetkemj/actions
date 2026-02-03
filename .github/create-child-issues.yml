@@ -1,0 +1,82 @@
+name: Create Child Issues
+on:
+  issues:
+    types: [opened]
+
+jobs:
+  create-children:
+    if: contains(github.event.issue.labels.*.name, 'epic')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Create child issues
+        uses: actions/github-script@v6
+        with:
+          script: |
+            const parentIssue = context.payload.issue;
+            const parentTitle = parentIssue.title;
+            const parentNumber = parentIssue.number;
+
+            // Extract component name from parent title
+            // Assumes format like "[Vue] Info popup" or "Vue: Info popup" or just "Info popup"
+            const componentMatch = parentTitle.match(/(?:\[Vue\]|Vue:)?\s*(.+)/i);
+            const componentName = componentMatch ? componentMatch[1].trim() : parentTitle;
+
+            const childIssues = [
+              {
+                title: `[Design] ${componentName}`,
+                body: `Design work for ${componentName}\n\nPart of #${parentNumber}`,
+                labels: ['design', 'story']
+              },
+              {
+                title: `[Docs] ${componentName}`,
+                body: `Documentation for ${componentName}\n\nPart of #${parentNumber}`,
+                labels: ['documentation', 'story']
+              },
+              {
+                title: `[Figma] ${componentName} component`,
+                body: `Figma component creation for ${componentName}\n\nPart of #${parentNumber}`,
+                labels: ['figma', 'design', 'story']
+              },
+              {
+                title: `[Code Connect] ${componentName}`,
+                body: `Code Connect implementation for ${componentName}\n\nPart of #${parentNumber}`,
+                labels: ['code-connect', 'story']
+              }
+            ];
+
+            const createdIssues = [];
+
+            for (const child of childIssues) {
+              try {
+                const response = await github.rest.issues.create({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  title: child.title,
+                  body: child.body,
+                  labels: child.labels
+                });
+                
+                createdIssues.push(response.data);
+                console.log(`Created issue: ${child.title} (#${response.data.number})`);
+              } catch (error) {
+                console.error(`Failed to create issue: ${child.title}`, error);
+              }
+            }
+
+            // Update parent issue with checklist of child issues
+            if (createdIssues.length > 0) {
+              const childChecklist = createdIssues
+                .map(issue => `- [ ] ${issue.title} #${issue.number}`)
+                .join('\n');
+              
+              const updatedBody = `${parentIssue.body}\n\n## Child Issues\n${childChecklist}`;
+              
+              await github.rest.issues.update({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: parentNumber,
+                body: updatedBody
+              });
+              
+              console.log(`Updated parent issue #${parentNumber} with child issue checklist`);
+            }
